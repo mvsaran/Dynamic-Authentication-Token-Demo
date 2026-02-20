@@ -1,0 +1,21 @@
+{
+    "name": "dynamic-auth-demo",
+    "version": "1.0.0",
+    "description": "Demo for handling dynamic auth tokens in Cypress",
+    "main": "index.js",
+    "scripts": {
+        "server": "node server/index.js",
+        "cy:open": "cypress open",
+        "cy:run": "cypress run",
+        "test": "npm run server & npm run cy:run"
+    },
+    "devDependencies": {
+        "concurrently": "^8.2.0",
+        "cypress": "^13.17.0",
+        "wait-on": "^7.0.0"
+    },
+    "keywords": [],
+    "author": "",
+    "license": "ISC",
+    "type": "commonjs"
+}

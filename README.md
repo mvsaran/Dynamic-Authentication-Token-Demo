@@ -4,6 +4,121 @@
 
 ---
 
+## ⚙️ How It Works
+
+### 🔐 Step 1 — Token Generation (Server Side)
+
+When `cy.login()` fires, it POSTs credentials to the Express server. The server uses `jsonwebtoken` to **sign a fresh JWT** on every single run:
+
+```js
+// server/index.js
+const accessToken = jwt.sign(
+    { id: user.id, username: user.username, role: user.role }, // payload
+    SECRET_KEY,          // signs with a secret key
+    { expiresIn: '15m' } // expiry baked into the token itself
+);
+// Returns → { accessToken: "eyJ...", refreshToken: "eyJ...", expiresIn: 900 }
+```
+
+> 🔁 The token is **always fresh** — `jwt.sign()` embeds a timestamp (`iat`) making each token unique.
+
+---
+
+### 💾 Step 2 — Token Captured & Stored Securely
+
+`cy.login()` intercepts the response and stores the token in the **Node process** (never the browser):
+
+```
+cy.login('admin', 'password123')
+    │
+    ▼
+POST /api/auth/login  →  { accessToken: "eyJ...", refreshToken: "eyJ..." }
+    │
+    ▼
+cy.task('set', { accessToken, refreshToken })
+    │
+    ▼
+secureStore = { accessToken: "eyJ...", ... }  ← lives in Node process only
+```
+
+---
+
+### 🚀 Step 3 — Token Dynamically Injected into Requests
+
+`cy.apiWithAuth()` fetches the token from the secure store and **auto-injects** the `Authorization: Bearer` header — your tests never handle the token string manually:
+
+```
+cy.apiWithAuth('GET', '/api/protected')
+    │
+    ▼
+cy.task('get', ['accessToken'])   ← retrieves from Node process
+    │
+    ▼
+cy.request({
+    method: 'GET',
+    url: '/api/protected',
+    headers: { Authorization: `Bearer eyJhbGci...` }   ← auto-injected ✅
+})
+    │
+    ▼
+Server: jwt.verify() ✅  →  200 OK { user data }
+```
+
+---
+
+### 🔄 Step 4 — Token Refresh Flow
+
+When a token expires, `cy.refreshToken()` silently swaps it out without re-login:
+
+```
+cy.refreshToken()
+    │
+    ▼
+cy.task('get', ['refreshToken'])       ← reads stored refresh token
+    │
+    ▼
+POST /api/auth/refresh  →  new accessToken from server
+    │
+    ▼
+cy.task('set', { accessToken: newToken })  ← updates store silently
+    │
+    ▼
+cy.apiWithAuth(...)                        ← next call uses NEW token ✅
+```
+
+---
+
+### 🗺️ Complete Flow Diagram
+
+```
+  Test Spec               Node Process (secure store)        Express Server
+  ─────────               ───────────────────────────        ──────────────
+  cy.login()  ──────────────────────────────────────────►  POST /api/auth/login
+                                                            jwt.sign() → "eyJ..."
+              ◄──────────────────────────────────────────  { accessToken, refreshToken }
+  cy.task('set', { accessToken })
+              ─────────►  secureStore.accessToken = "eyJ..."
+
+  cy.apiWithAuth('GET', '/api/protected')
+  cy.task('get', ['accessToken'])
+              ◄─────────  "eyJ..."
+  cy.request({ headers: { Authorization: "Bearer eyJ..." } })
+              ──────────────────────────────────────────►  GET /api/protected
+                                                            jwt.verify() ✅
+              ◄──────────────────────────────────────────  200 { user data }
+```
+
+| What | How |
+|------|-----|
+| 🏭 Token **generated** | `jwt.sign()` on server — fresh & unique every run |
+| 🔒 Token **stored** | `cy.task('set')` — Node process only, never the browser |
+| 🚀 Token **injected** | `cy.task('get')` inside `cy.apiWithAuth()` — auto Bearer header |
+| 🔄 Token **refreshed** | `cy.refreshToken()` — swaps the stored token transparently |
+
+> 💡 **Your tests never touch the token string directly** — `cy.login()` + `cy.apiWithAuth()` handle the entire lifecycle behind the scenes.
+
+---
+
 ## 📁 Project Structure
 
 ```
